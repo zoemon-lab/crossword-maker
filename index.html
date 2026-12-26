@@ -236,6 +236,11 @@ function clueHTML(L){const a=L.placed.filter(q=>q.dir==='a').sort((x,y)=>x.n-y.n
   return `<div class="clues"><div><b>タテのカギ</b><ol>${d.map(li).join('')}</ol></div><div><b>ヨコのカギ</b><ol>${a.map(li).join('')}</ol></div></div>`}
 let LAY=null,LAYsig='';
 function lay(){const p=PZ();const sig=JSON.stringify([p.words,p.small,p.kata,p.seed]);if(sig!==LAYsig){LAY=generate(p);LAYsig=sig}return LAY}
+const resHTML=L=>L?`<div class="card"><div class="row"><button class="btn main" data-act="again">🔀 別の配置</button><button class="btn" data-act="print">🖨 印刷</button><span class="small muted">${L.placed.length}/${L.total}語　交わり ${L.cross}か所　${L.W}×${L.H}マス</span><label class="ck small" style="margin-left:auto"><input type="checkbox" id="showA" ${S.showA?'checked':''}>答えを表示</label></div>
+     ${L.unplaced.length?`<div class="warnbox" style="margin-top:8px">入らなかった語：${L.unplaced.map(e=>esc(e.raw)).join('、')}（同じ文字を含む語を足すか、別の配置を試してください）</div>`:''}</div>
+     <div class="card grid">${gridSVG(L,S.showA)}</div><div class="card">${clueHTML(L)}</div>`:'<div class="empty">左に2文字以上の語を入れてください</div>';
+// 結果の所だけ書きかえる（入力らんを作り直すと、かな漢字の変換がとぎれるため）
+function upRes(){const h=$('#res');if(h)h.innerHTML=resHTML(lay())}
 function render(){const p=PZ();$('#tabs').innerHTML='';
   $('#hdrR').innerHTML=`<select class="inp b" id="pSel">${S.pz.map(x=>`<option value="${x.id}" ${x===p?'selected':''}>${esc(x.name)}</option>`).join('')}</select><button class="btn sm ghost" data-act="newP">＋</button>`;
   const L=lay();
@@ -243,9 +248,7 @@ function render(){const p=PZ();$('#tabs').innerHTML='';
     <div class="lbl">こたえ：説明（1行に1つ）</div><textarea class="inp w100" id="words" spellcheck="false">${esc(p.words)}</textarea>
     <label class="ck"><input type="checkbox" data-o="kata" ${p.kata?'checked':''}>ひらがなをカタカナにそろえる</label><label class="ck"><input type="checkbox" data-o="small" ${p.small?'checked':''}>小さい字（ッャュョなど）を大きくする</label>
     <p class="small muted">説明のあとに書いた文字はそのままカギになります。「：」がなければ答えだけ置きます。</p></div>
-   <div>${L?`<div class="card"><div class="row"><button class="btn main" data-act="again">🔀 別の配置</button><button class="btn" data-act="print">🖨 印刷</button><span class="small muted">${L.placed.length}/${L.total}語　交わり ${L.cross}か所　${L.W}×${L.H}マス</span><label class="ck small" style="margin-left:auto"><input type="checkbox" id="showA" ${S.showA?'checked':''}>答えを表示</label></div>
-     ${L.unplaced.length?`<div class="warnbox" style="margin-top:8px">入らなかった語：${L.unplaced.map(e=>esc(e.raw)).join('、')}（同じ文字を含む語を足すか、別の配置を試してください）</div>`:''}</div>
-     <div class="card grid">${gridSVG(L,S.showA)}</div><div class="card">${clueHTML(L)}</div>`:'<div class="empty">左に2文字以上の語を入れてください</div>'}</div></div>`}
+   <div id="res">${resHTML(L)}</div></div>`}
 const ACT={
   again(){const p=PZ();p.seed=(p.seed||1)+1;save();render()},
   async newP(){const r=await dialogOpen('新しいクロスワード',`<input class="inp w100" name="n" placeholder="名前（例：理科 植物のつくり）">`,[['やめる','ghost','no'],['作る','main','ok']]);if(r.v!=='ok')return;const p={id:uid(),name:r.data.n||'クロスワード',words:'',small:true,kata:true,seed:1};S.pz.push(p);S.cur=p.id;save();render()},
@@ -256,7 +259,10 @@ const ACT={
     const cl=clueHTML(L).replace('class="clues"','style="display:grid;grid-template-columns:1fr 1fr;gap:6mm;font-size:10pt;font-family:sans-serif;margin-top:4mm"').replace(/<ol>/g,'<ol style="list-style:none;padding:0;margin:1mm 0 0">');
     printHTML(`<div style="page-break-after:always">${head('')}<div style="text-align:center">${svg(false)}</div>${cl}</div>${r.data.a?`<div>${head('　解答')}<div style="text-align:center">${svg(true)}</div></div>`:''}`)}};
 document.addEventListener('click',e=>{const a=e.target.closest('[data-act]');if(a&&ACT[a.dataset.act]&&!a.closest('dialog'))ACT[a.dataset.act](a)});
-let tmr;document.addEventListener('input',e=>{if(e.target.id==='words'){PZ().words=e.target.value;save();clearTimeout(tmr);tmr=setTimeout(()=>{const st=e.target.selectionStart;render();const w=$('#words');w.focus();w.setSelectionRange(st,st)},700)}});
+let tmr;const later=ms=>{clearTimeout(tmr);tmr=setTimeout(upRes,ms)};
+// 語が多いと配置づくりに時間がかかるので、かな漢字の変換の途中は長めに待つ
+document.addEventListener('input',e=>{if(e.target.id==='words'){PZ().words=e.target.value;save();later(e.isComposing?1500:700)}});
+document.addEventListener('compositionend',e=>{if(e.target.id==='words')later(700)});
 document.addEventListener('change',e=>{const el=e.target,d=el.dataset,p=PZ();if(el.id==='pSel'){S.cur=el.value;save();render();return}if(el.id==='showA'){S.showA=el.checked;save();render();return}if(d.pn!=null){p.name=el.value;save();render();return}if(d.o){p[d.o]=el.checked;save();render()}});
 $('#logo').onclick=()=>render();
 load();render();registerSW();
